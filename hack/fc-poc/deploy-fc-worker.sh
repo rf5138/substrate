@@ -28,6 +28,14 @@ fi
 # The old golden snapshot is in Cloud Hypervisor's format.
 # Delete the template while its atespace still exists, so the golden snapshot is
 # rebuilt on this VMM. ate-setup delete demo leaves the template behind.
+# Right after the host starts, the API server may not answer yet, and both deletes
+# below would then skip silently. Wait until it does.
+kubectl rollout status deployment/ate-api-server -n ate-system --timeout=300s
+for i in $(seq 60); do
+  kubectl ate get actor-templates -a ate-demo-counter-microvm >/dev/null 2>&1 && break
+  [ "$i" = 60 ] && { echo "!!! the ate API is not answering" >&2; exit 1; }
+  sleep 5
+done
 echo "=== before delete"; template_status
 if kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1; then
   kubectl ate delete actor-template counter-microvm -a ate-demo-counter-microvm
