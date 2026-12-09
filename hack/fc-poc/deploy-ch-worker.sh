@@ -11,7 +11,14 @@ sed -i '/cmd\/ateworker-microvm: localhost:5001\/fc-worker-base/d' .ko.yaml
 
 # The old golden snapshot is in Firecracker's format.
 go run ./cmd/ate-setup delete demo counter-microvm || true
+# Delete the template explicitly so its golden snapshot is rebuilt on this VMM.
+kubectl ate delete actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || true
+for _ in $(seq 60); do kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || break; sleep 2; done
 go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"}' \
   --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
-go run ./cmd/ate-setup deploy demo counter-microvm
+deploylog=$(mktemp)
+go run ./cmd/ate-setup deploy demo counter-microvm 2>&1 | tee "$deploylog"
+if grep -q "already exists; keeping it" "$deploylog"; then
+  echo "!!! the old actor template was kept, so its golden snapshot may be from the other VMM" >&2; exit 1
+fi
 kubectl get workerpools -A

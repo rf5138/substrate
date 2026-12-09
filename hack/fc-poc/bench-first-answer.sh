@@ -34,7 +34,14 @@ for i in $(seq 1 "$ROUNDS"); do
   t1=$(ms)
   # The proxy resumes the actor on the first connection; retry until it answers.
   until [ "$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST "http://127.0.0.1:$PORT/")" = 200 ]; do
-    [ $(( $(ms) - t0 )) -lt 120000 ] || { echo "round $i: no answer after 120 s" >&2; exit 1; }
+    if [ $(( $(ms) - t0 )) -ge 120000 ]; then
+      echo "round $i: no answer after 120 s; proxy log and worker errors:" >&2
+      tail -n 20 "$WORK/proxy.log" >&2
+      for pod in $(kubectl get pods -n "$AS" -o name); do
+        kubectl logs -n "$AS" "$pod" --all-containers 2>/dev/null | grep -E '"level":"(ERROR|WARN)"' | tail -n 5 >&2 || true
+      done
+      exit 1
+    fi
     sleep 0.01
   done
   t2=$(ms)
