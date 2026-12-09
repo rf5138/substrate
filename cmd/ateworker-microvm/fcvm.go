@@ -597,16 +597,18 @@ func (s *AteWorkerService) restoreFirecracker(ctx context.Context, p actorBootPa
 			_ = ac.Close()
 		}
 	}()
+	tDial := time.Now()
 	if err := reseedGuestCRNG(ctx, ac); err != nil {
 		return restoreGuestReadyError(ctx, "reseeding guest CRNG", err)
 	}
+	tReseed := time.Now()
 	if err := s.tunnel.ActivateEgress(p.attribution(), egress); err != nil {
 		return err
 	}
+	tEgress := time.Now()
 	if err := wakeupprobe.WaitAll(ctx, p.containers, actornet.ActorVethIP, wakeupprobe.DialFunc(s.sandboxDialer(actorUID))); err != nil {
 		return fmt.Errorf("while waiting for container wakeup probe: %w", err)
 	}
-	dWakeup := time.Since(tVMRestore)
 	phaselog.LogSnapshotPhases(ctx, "Restore timing breakdown", p.actorAttribution(), scope,
 		phaselog.RestoreDurationKey, nil, []phaselog.Phase{
 			{Name: phasePrep, D: tPrep.Sub(tStart)},
@@ -614,7 +616,10 @@ func (s *AteWorkerService) restoreFirecracker(ctx context.Context, p actorBootPa
 			{Name: phaseTap, D: tTap.Sub(tDisks)},
 			{Name: phaseVMMLaunch, D: tLaunch.Sub(tTap)},
 			{Name: phaseVMRestore, D: tVMRestore.Sub(tLaunch)},
-			{Name: phaseWakeupProbe, D: dWakeup},
+			{Name: phaseAgentDial, D: tDial.Sub(tVMRestore)},
+			{Name: phaseReseed, D: tReseed.Sub(tDial)},
+			{Name: phaseEgress, D: tEgress.Sub(tReseed)},
+			{Name: phaseWakeupProbe, D: time.Since(tEgress)},
 			{Name: phaseTotal, D: time.Since(tStart)},
 		})
 

@@ -18,6 +18,13 @@ import numpy as np  # noqa: E402
 
 RUNTIMES = [("firecracker", "Firecracker", "#e8743b"), ("cloud-hypervisor", "Cloud Hypervisor", "#3b7de8")]
 SKIP_PHASES = {"total"}
+# Restore steps in the order the worker runs them.
+PHASE_ORDER = ["prep", "bundles", "upper_join", "lowers", "durable", "tap", "vmm_launch", "vm_restore",
+               "resume", "agent_dial", "reseed", "egress", "wakeup_probe", "total"]
+
+
+def ordered(names):
+    return sorted(names, key=lambda n: (PHASE_ORDER.index(n) if n in PHASE_ORDER else len(PHASE_ORDER), n))
 
 
 def load(paths):
@@ -54,7 +61,7 @@ def summary_md(answers, creates, phases):
         if rt in creates:
             out.append(f"- {name}: {np.median(creates[rt]):.0f} ms")
     out += ["", "Median worker restore phases (ms):", ""]
-    names = sorted({p for rt in phases for p in phases[rt]})
+    names = ordered({p for rt in phases for p in phases[rt]})
     present = [(rt, name) for rt, name, _ in RUNTIMES if rt in phases]
     out.append("| Phase | " + " | ".join(n for _, n in present) + " |")
     out.append("| --- |" + " --- |" * len(present))
@@ -99,7 +106,7 @@ def phase_chart(host, phases, out):
     present = [(rt, n) for rt, n, _ in RUNTIMES if rt in phases]
     if not present:
         return
-    names = sorted({p for rt, _ in present for p in phases[rt]} - SKIP_PHASES)
+    names = ordered({p for rt, _ in present for p in phases[rt]} - SKIP_PHASES)
     fig, ax = plt.subplots(figsize=(10, 1.6 + 0.9 * len(present)))
     cmap = plt.get_cmap("tab20")
     for y, (rt, n) in enumerate(present):

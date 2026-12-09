@@ -42,6 +42,9 @@ const (
 	phaseVMMLaunch   = "vmm_launch"
 	phaseVMRestore   = "vm_restore"
 	phaseResume      = "resume"
+	phaseAgentDial   = "agent_dial"
+	phaseReseed      = "reseed"
+	phaseEgress      = "egress"
 	phaseWakeupProbe = "wakeup_probe"
 
 	phaseTotal = ateattr.SnapshotPhaseTotal
