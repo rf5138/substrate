@@ -16,10 +16,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-RUNTIMES = [("firecracker", "Firecracker", "#e8743b"), ("cloud-hypervisor", "Cloud Hypervisor", "#3b7de8")]
+RUNTIMES = [
+    ("firecracker", "Firecracker", "#e8743b"),
+    ("firecracker-prewarm", "Firecracker,\nmemory prewarmed", "#2ca02c"),
+    ("cloud-hypervisor", "Cloud Hypervisor", "#3b7de8"),
+]
 SKIP_PHASES = {"total"}
 # Restore steps in the order the worker runs them.
-PHASE_ORDER = ["prep", "bundles", "upper_join", "lowers", "durable", "tap", "vmm_launch", "vm_restore",
+PHASE_ORDER = ["prep", "bundles", "upper_join", "lowers", "durable", "tap", "vmm_launch", "mem_prewarm", "vm_restore",
                "resume", "agent_dial", "reseed", "egress", "wakeup_probe", "total"]
 
 
@@ -55,14 +59,14 @@ def summary_md(answers, creates, phases):
     for rt, name, _ in RUNTIMES:
         if rt in answers:
             lo, q1, med, q3, hi = five(answers[rt])
-            out.append(f"| {name} | {len(answers[rt])} | {lo:.0f} ms | {q1:.0f} ms | {med:.0f} ms | {q3:.0f} ms | {hi:.0f} ms |")
+            out.append(f"| {name.replace(chr(10), ' ')} | {len(answers[rt])} | {lo:.0f} ms | {q1:.0f} ms | {med:.0f} ms | {q3:.0f} ms | {hi:.0f} ms |")
     out += ["", "Median `kubectl ate create` time:"]
     for rt, name, _ in RUNTIMES:
         if rt in creates:
-            out.append(f"- {name}: {np.median(creates[rt]):.0f} ms")
+            out.append(f"- {name.replace(chr(10), ' ')}: {np.median(creates[rt]):.0f} ms")
     out += ["", "Median worker restore phases (ms):", ""]
     names = ordered({p for rt in phases for p in phases[rt]})
-    present = [(rt, name) for rt, name, _ in RUNTIMES if rt in phases]
+    present = [(rt, name.replace(chr(10), " ")) for rt, name, _ in RUNTIMES if rt in phases]
     out.append("| Phase | " + " | ".join(n for _, n in present) + " |")
     out.append("| --- |" + " --- |" * len(present))
     for ph in names:
@@ -107,7 +111,7 @@ def phase_chart(host, phases, out):
     if not present:
         return
     names = ordered({p for rt, _ in present for p in phases[rt]} - SKIP_PHASES)
-    fig, ax = plt.subplots(figsize=(10, 1.6 + 0.9 * len(present)))
+    fig, ax = plt.subplots(figsize=(11, 1.6 + 0.9 * len(present)))
     cmap = plt.get_cmap("tab20")
     for y, (rt, n) in enumerate(present):
         left = 0.0

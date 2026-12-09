@@ -71,14 +71,16 @@ import (
 )
 
 const (
-	fcEnvBinary    = "ATE_MICROVM_FIRECRACKER"
-	fcManifestFile = "fc.json"
-	fcStateFile    = "vmstate"
-	fcMemFile      = "mem"
-	fcUpperDisk    = "upper.ext4"
-	fcDurableDisk  = "durable.ext4"
-	fcTapName      = "tap0_kata"
-	fcUpperBytes   = 8 << 30
+	fcEnvBinary = "ATE_MICROVM_FIRECRACKER"
+	// Benchmark only: read the snapshot's memory file into the page cache before loading it.
+	fcEnvPrewarmMem = "ATE_MICROVM_FC_PREWARM_MEM"
+	fcManifestFile  = "fc.json"
+	fcStateFile     = "vmstate"
+	fcMemFile       = "mem"
+	fcUpperDisk     = "upper.ext4"
+	fcDurableDisk   = "durable.ext4"
+	fcTapName       = "tap0_kata"
+	fcUpperBytes    = 8 << 30
 	// Guest mount points for the disks the overlays are built from.
 	fcGuestBase = "/run/kata-containers/fc"
 	fcGuestRW   = fcGuestBase + "/rw"
@@ -245,6 +247,38 @@ func copySparse(src, dst string) error {
 		off = hole
 	}
 	return out.Close()
+}
+
+// readSparse reads every data region of path and discards it, so the file is in the page cache.
+func readSparse(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	fd, size := int(f.Fd()), info.Size()
+	for off := int64(0); off < size; {
+		data, err := unix.Seek(fd, off, unix.SEEK_DATA)
+		if err != nil {
+			if errors.Is(err, unix.ENXIO) {
+				return nil
+			}
+			return err
+		}
+		hole, err := unix.Seek(fd, data, unix.SEEK_HOLE)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(io.Discard, io.NewSectionReader(f, data, hole-data)); err != nil {
+			return err
+		}
+		off = hole
+	}
+	return nil
 }
 
 // fcLaunch starts Firecracker in the actor's network namespace and cgroup leaf.
@@ -581,6 +615,12 @@ func (s *AteWorkerService) restoreFirecracker(ctx context.Context, p actorBootPa
 		}
 	}()
 	tLaunch := time.Now()
+	if os.Getenv(fcEnvPrewarmMem) == "1" {
+		if err := readSparse(filepath.Join(restoreDir, fcMemFile)); err != nil {
+			slog.WarnContext(ctx, "Failed to prewarm snapshot memory", slog.Any("err", err))
+		}
+	}
+	tPrewarm := time.Now()
 	if err := client.SnapshotLoad(ctx, filepath.Join(restoreDir, fcStateFile), filepath.Join(restoreDir, fcMemFile), ov); err != nil {
 		return fmt.Errorf("while loading snapshot: %w", err)
 	}
@@ -615,7 +655,8 @@ func (s *AteWorkerService) restoreFirecracker(ctx context.Context, p actorBootPa
 			{Name: phaseLowers, D: tDisks.Sub(tPrep)},
 			{Name: phaseTap, D: tTap.Sub(tDisks)},
 			{Name: phaseVMMLaunch, D: tLaunch.Sub(tTap)},
-			{Name: phaseVMRestore, D: tVMRestore.Sub(tLaunch)},
+			{Name: phaseMemPrewarm, D: tPrewarm.Sub(tLaunch)},
+			{Name: phaseVMRestore, D: tVMRestore.Sub(tPrewarm)},
 			{Name: phaseAgentDial, D: tDial.Sub(tVMRestore)},
 			{Name: phaseReseed, D: tReseed.Sub(tDial)},
 			{Name: phaseEgress, D: tEgress.Sub(tReseed)},

@@ -40,6 +40,7 @@ const (
 	phaseLowers      = "lowers"
 	phaseTap         = "tap"
 	phaseVMMLaunch   = "vmm_launch"
+	phaseMemPrewarm  = "mem_prewarm"
 	phaseVMRestore   = "vm_restore"
 	phaseResume      = "resume"
 	phaseAgentDial   = "agent_dial"

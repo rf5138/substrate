@@ -18,6 +18,8 @@ ctx=$(mktemp -d)
 cp hack/fc-poc/Dockerfile.worker-base "$ctx/Dockerfile"
 # The 1.18 backport of snapshot overrides (hack/fc-poc/build-firecracker-main.sh).
 cp "${FC_BIN:-/opt/fc-poc/firecracker-main}" "$ctx/firecracker"
+# PREWARM=1: the worker reads each snapshot's memory file into the page cache before loading it.
+if [ "${PREWARM:-0}" = 1 ]; then echo "ENV ATE_MICROVM_FC_PREWARM_MEM=1" >>"$ctx/Dockerfile"; fi
 docker build -q -t "$BASE" "$ctx" && docker push -q "$BASE"
 rm -rf "$ctx"
 
