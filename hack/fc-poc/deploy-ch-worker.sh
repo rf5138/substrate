@@ -6,17 +6,23 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 export PATH=/usr/local/go/bin:/root/go/bin:/usr/local/bin:$PATH
 export ATE_INSTALL_KIND=true
 cd "$REPO"
+template_status() {
+  echo "=== actor template and golden actor state" >&2
+  kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm -o yaml >&2 || true
+  kubectl ate get actors -a ate-demo-counter-microvm -o yaml 2>&1 | head -n 80 >&2 || true
+}
 
 sed -i '/cmd\/ateworker-microvm: localhost:5001\/fc-worker-base/d' .ko.yaml
 
 # The old golden snapshot is in Firecracker's format.
 # Delete the template while its atespace still exists, so the golden snapshot is
 # rebuilt on this VMM. ate-setup delete demo leaves the template behind.
+echo "=== before delete"; template_status
 if kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1; then
   kubectl ate delete actor-template counter-microvm -a ate-demo-counter-microvm
   for _ in $(seq 60); do kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || break; sleep 2; done
   if kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1; then
-    echo "!!! actor template counter-microvm is still there after delete" >&2; exit 1
+    echo "!!! actor template counter-microvm is still there after delete" >&2; template_status; exit 1
   fi
 fi
 go run ./cmd/ate-setup delete demo counter-microvm || true
@@ -25,6 +31,6 @@ go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"
 deploylog=$(mktemp)
 go run ./cmd/ate-setup deploy demo counter-microvm 2>&1 | tee "$deploylog"
 if grep -q "already exists; keeping it" "$deploylog"; then
-  echo "!!! the old actor template was kept, so its golden snapshot may be from the other VMM" >&2; exit 1
+  echo "!!! the old actor template was kept, so its golden snapshot may be from the other VMM" >&2; template_status; exit 1
 fi
 kubectl get workerpools -A
