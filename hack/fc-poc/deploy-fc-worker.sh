@@ -21,10 +21,16 @@ if ! grep -q 'cmd/ateworker-microvm: localhost:5001/fc-worker-base' .ko.yaml; th
 fi
 
 # The old golden snapshot is in Cloud Hypervisor's format.
+# Delete the template while its atespace still exists, so the golden snapshot is
+# rebuilt on this VMM. ate-setup delete demo leaves the template behind.
+if kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1; then
+  kubectl ate delete actor-template counter-microvm -a ate-demo-counter-microvm
+  for _ in $(seq 60); do kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || break; sleep 2; done
+  if kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1; then
+    echo "!!! actor template counter-microvm is still there after delete" >&2; exit 1
+  fi
+fi
 go run ./cmd/ate-setup delete demo counter-microvm || true
-# Delete the template explicitly so its golden snapshot is rebuilt on this VMM.
-kubectl ate delete actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || true
-for _ in $(seq 60); do kubectl ate get actor-template counter-microvm -a ate-demo-counter-microvm >/dev/null 2>&1 || break; sleep 2; done
 go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"}' \
   --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
 deploylog=$(mktemp)
